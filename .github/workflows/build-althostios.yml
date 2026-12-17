@@ -1,0 +1,87 @@
+name: Build Althostios IPA
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'AltHostIOS.zip'
+      - '.github/workflows/build-althostios.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract project
+        shell: bash
+        run: |
+          set -euo pipefail
+          unzip -q AltHostIOS.zip -d extracted
+          PROJECT_DIR="$(find extracted -type f -name project.yml -print -quit | xargs -r dirname)"
+          if [[ -z "$PROJECT_DIR" || ! -f "$PROJECT_DIR/project.yml" ]]; then
+            echo "Could not find project.yml in AltHostIOS.zip"
+            find extracted -maxdepth 5 -type f | head -100
+            exit 1
+          fi
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: xcodegen generate
+
+      - name: Build unsigned iOS app
+        working-directory: ${{ env.PROJECT_DIR }}
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild \
+            -project Althostios.xcodeproj \
+            -scheme Althostios \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY='' \
+            build | tee build/xcodebuild.log
+
+      - name: Package unsigned IPA
+        working-directory: ${{ env.PROJECT_DIR }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/Althostios.app"
+          if [[ ! -d "$APP_PATH" ]]; then
+            echo "Althostios.app not found after build."
+            find build/DerivedData/Build/Products -maxdepth 4 -print || true
+            exit 1
+          fi
+          mkdir -p build/ipa/Payload
+          cp -R "$APP_PATH" build/ipa/Payload/
+          (cd build/ipa && /usr/bin/zip -qry "$GITHUB_WORKSPACE/Althostios-unsigned.ipa" Payload)
+
+      - name: Upload build output and log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Althostios-build
+          path: |
+            Althostios-unsigned.ipa
+            ${{ env.PROJECT_DIR }}/build/xcodebuild.log
+          if-no-files-found: warn
+          retention-days: 14
