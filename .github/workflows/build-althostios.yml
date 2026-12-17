@@ -66,15 +66,15 @@ jobs:
           dashboard = Path("Sources/Views/ServerDashboardView.swift")
           text = dashboard.read_text()
           old = """        .onAppear {
-                      ensureConfig()
-                  }"""
+            ensureConfig()
+        }"""
           new = """        .onAppear {
-                      ensureConfig()
-                      // Start after SwiftData has had a chance to publish the initial configuration.
-                      DispatchQueue.main.async {
-                          startServer()
-                      }
-                  }"""
+            ensureConfig()
+            // Start after SwiftData has had a chance to publish the initial configuration.
+            DispatchQueue.main.async {
+                startServer()
+            }
+        }"""
           if old not in text:
               raise SystemExit("Could not find dashboard onAppear block; refusing to patch an unexpected source version.")
           dashboard.write_text(text.replace(old, new, 1))
