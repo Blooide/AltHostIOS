@@ -8,7 +8,7 @@ on:
       - '.github/workflows/build-althostios.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -74,6 +74,18 @@ jobs:
           mkdir -p build/ipa/Payload
           cp -R "$APP_PATH" build/ipa/Payload/
           (cd build/ipa && /usr/bin/zip -qry "$GITHUB_WORKSPACE/Althostios-unsigned.ipa" Payload)
+
+      - name: Publish IPA as a GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Althostios Build #${{ github.run_number }}
+          body: |
+            Automated Althostios iOS build.
+
+            **Note:** This IPA is unsigned. It is a build artifact for testing and is not ready to install until signed through an appropriate workflow.
+          files: Althostios-unsigned.ipa
+          generate_release_notes: true
 
       - name: Upload build output and log
         if: always()
