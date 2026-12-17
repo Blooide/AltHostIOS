@@ -62,23 +62,21 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
 
           dashboard = Path("Sources/Views/ServerDashboardView.swift")
-          text = dashboard.read_text()
-          old = "        .onAppear {\\n            ensureConfig()\\n        }"
-          new = "        .onAppear {\\n            ensureConfig()\\n            // Start after SwiftData has had a chance to publish the initial configuration.\\n            DispatchQueue.main.async {\\n                startServer()\\n            }\\n        }"
-          if old not in text:
-              raise SystemExit("Could not find dashboard onAppear block; refusing to patch an unexpected source version.")
-          dashboard.write_text(text.replace(old, new, 1))
-
-          manager = Path("Sources/App/ServerManager.swift")
-          text = manager.read_text()
-          old_guard = "        guard !state.isRunning else { return }"
-          new_guard = "        guard !state.isRunning, state != .starting else { return }"
-          if old_guard not in text:
-              raise SystemExit("Could not find ServerManager start guard.")
-          manager.write_text(text.replace(old_guard, new_guard, 1))
-          print("Automatic startup enabled; duplicate starts are guarded.")
+          source = dashboard.read_text()
+          pattern = r"(\.onAppear\s*\{\s*\n\s*ensureConfig\(\)\s*\n)(\s*\})"
+          updated, count = re.subn(
+              pattern,
+              r"\1            DispatchQueue.main.async {\n                startServer()\n            }\n\2",
+              source,
+              count=1,
+          )
+          if count != 1:
+              raise SystemExit("Could not locate the dashboard onAppear/ensureConfig block.")
+          dashboard.write_text(updated)
+          print("Automatic startup added to dashboard onAppear.")
           PY
 
       - name: Select Xcode
