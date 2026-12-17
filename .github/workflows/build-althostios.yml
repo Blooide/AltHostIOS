@@ -56,6 +56,39 @@ jobs:
           print("NSBonjourServices includes _altserver._tcp")
           PY
 
+      - name: Enable automatic server startup on app launch
+        working-directory: ${{ env.PROJECT_DIR }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          dashboard = Path("Sources/Views/ServerDashboardView.swift")
+          text = dashboard.read_text()
+          old = """        .onAppear {
+                      ensureConfig()
+                  }"""
+          new = """        .onAppear {
+                      ensureConfig()
+                      // Start after SwiftData has had a chance to publish the initial configuration.
+                      DispatchQueue.main.async {
+                          startServer()
+                      }
+                  }"""
+          if old not in text:
+              raise SystemExit("Could not find dashboard onAppear block; refusing to patch an unexpected source version.")
+          dashboard.write_text(text.replace(old, new, 1))
+
+          manager = Path("Sources/App/ServerManager.swift")
+          text = manager.read_text()
+          old_guard = "        guard !state.isRunning else { return }"
+          new_guard = "        guard !state.isRunning, state != .starting else { return }"
+          if old_guard not in text:
+              raise SystemExit("Could not find ServerManager start guard.")
+          manager.write_text(text.replace(old_guard, new_guard, 1))
+          print("Automatic startup enabled; duplicate starts are guarded.")
+          PY
+
       - name: Select Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
