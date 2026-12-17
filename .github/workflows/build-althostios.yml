@@ -30,6 +30,32 @@ jobs:
           fi
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
+      - name: Add required Bonjour service declaration
+        working-directory: ${{ env.PROJECT_DIR }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("project.yml")
+          text = path.read_text()
+          key = "        NSBonjourServices:"
+          if key not in text:
+              needle = "        NSLocalNetworkUsageDescription:"
+              if needle not in text:
+                  raise SystemExit("Could not find NSLocalNetworkUsageDescription in project.yml")
+              lines = text.splitlines()
+              out = []
+              for line in lines:
+                  out.append(line)
+                  if line.startswith(needle):
+                      out.extend([
+                          "        NSBonjourServices:",
+                          "          - _altserver._tcp",
+                      ])
+              path.write_text("\n".join(out) + "\n")
+          print("NSBonjourServices includes _altserver._tcp")
+          PY
+
       - name: Select Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
