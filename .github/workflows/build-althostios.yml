@@ -29,6 +29,7 @@ jobs:
             exit 1
           fi
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          zip -qr "$GITHUB_WORKSPACE/althostios-source.zip" "$PROJECT_DIR"
 
       - name: Add required Bonjour service declaration
         working-directory: ${{ env.PROJECT_DIR }}
@@ -143,6 +144,7 @@ jobs:
           name: Althostios-build
           path: |
             Althostios-unsigned.ipa
+            althostios-source.zip
             ${{ env.PROJECT_DIR }}/build/xcodebuild.log
           if-no-files-found: warn
           retention-days: 14
