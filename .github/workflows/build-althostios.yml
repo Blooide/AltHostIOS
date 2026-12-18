@@ -155,23 +155,28 @@ jobs:
           SWIFT
           python3 - <<'PY'
           from pathlib import Path
+          nl = chr(10)
           p = Path("Sources/App/AlthostiosApp.swift")
           s = p.read_text()
-          s = s.replace("    @State private var serverManager = ServerManager()", "    @AppStorage(\"althost_setup_complete\") private var setupComplete = false\n    @State private var serverManager = ServerManager()")
-          old = """            NavigationStack {
-                ServerDashboardView()
-            }"""
-          new = """            Group {
-                if setupComplete {
-                    NavigationStack { ServerDashboardView() }
-                } else {
-                    SetupWizardView { setupComplete = true }
-                }
-            }"""
+          s = s.replace(
+              "    @State private var serverManager = ServerManager()",
+              "    @AppStorage(\"althost_setup_complete\") private var setupComplete = false" + nl +
+              "    @State private var serverManager = ServerManager()",
+              1
+          )
+          old = "            NavigationStack {" + nl + "                ServerDashboardView()" + nl + "            }"
+          new = (
+              "            Group {" + nl +
+              "                if setupComplete {" + nl +
+              "                    NavigationStack { ServerDashboardView() }" + nl +
+              "                } else {" + nl +
+              "                    SetupWizardView { setupComplete = true }" + nl +
+              "                }" + nl +
+              "            }"
+          )
           if old not in s:
               raise SystemExit("Could not find app root view to insert setup wizard")
-          s = s.replace(old, new, 1)
-          p.write_text(s)
+          p.write_text(s.replace(old, new, 1))
           PY
 
       - name: Enable automatic server startup on app launch
