@@ -53,6 +53,91 @@ jobs:
               path.write_text("\n".join(out) + "\n")
           PY
 
+      - name: Integrate on-device RemotePairing host
+        working-directory: ${{ env.PROJECT_DIR }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p Sources/Pairing Vendor
+          cp "$GITHUB_WORKSPACE/Sources/Pairing/RemotePairingManager.swift" Sources/Pairing/RemotePairingManager.swift
+          git clone --filter=blob:none https://github.com/mirazbakis/Odysseus.git Vendor/Odysseus
+          git -C Vendor/Odysseus checkout 6ec6d6062ed6ccc3460fdb6b16323c03dbcc4cbd
+          python3 - <<'PY'
+          from pathlib import Path
+          project = Path("project.yml")
+          s = project.read_text()
+          s = s.replace("options:\n  createIntermediateGroups: true\n", "options:\n  createIntermediateGroups: true\npackages:\n  IDeviceKitten:\n    path: Vendor/Odysseus/IDeviceKitten\n", 1)
+          s = s.replace("    sources:\n      - Sources", "    dependencies:\n      - package: IDeviceKitten\n        product: IDeviceSwift\n    sources:\n      - Sources", 1)
+          if "          - _remotepairing-pairable-host._tcp" not in s:
+              s = s.replace("          - _altserver._tcp", "          - _altserver._tcp\n          - _remotepairing-pairable-host._tcp", 1)
+          project.write_text(s)
+
+          app = Path("Sources/App/AlthostiosApp.swift")
+          s = app.read_text()
+          s = s.replace("    @State private var networkInfo = NetworkInfo()", "    @State private var networkInfo = NetworkInfo()\n    @State private var remotePairingManager = RemotePairingManager()", 1)
+          s = s.replace("            .environment(networkInfo)", "            .environment(networkInfo)\n            .environment(remotePairingManager)", 1)
+          app.write_text(s)
+
+          dashboard = Path("Sources/Views/ServerDashboardView.swift")
+          s = dashboard.read_text()
+          s = s.replace("    @Environment(NetworkInfo.self) private var networkInfo", "    @Environment(NetworkInfo.self) private var networkInfo\n    @Environment(RemotePairingManager.self) private var remotePairingManager", 1)
+          s = s.replace("                infoGrid\n                if !config.hasSeenCapabilities {", "                infoGrid\n                remotePairingCard\n                if !config.hasSeenCapabilities {", 1)
+          s = s.replace("                    infoGrid\n                    if !config.hasSeenCapabilities {", "                    infoGrid\n                    remotePairingCard\n                    if !config.hasSeenCapabilities {", 1)
+          card = """    private var remotePairingCard: some View {
+          VStack(alignment: .leading, spacing: Theme.spacing16) {
+              HStack {
+                  Label("iOS Remote Pairing", systemImage: "iphone.and.arrow.right.inward")
+                      .font(Theme.headline).foregroundStyle(Theme.primaryText)
+                  Spacer()
+                  if remotePairingManager.isActive {
+                      Text("ACTIVE").font(Theme.caption.weight(.bold)).foregroundStyle(Theme.brand)
+                  }
+              }
+              switch remotePairingManager.state {
+              case .idle:
+                  Text("Pair this iPad from Settings → Privacy & Security → Developer Mode.")
+                      .font(Theme.body).foregroundStyle(Theme.secondaryText)
+                  Button { remotePairingManager.start() } label: {
+                      Label("Pair Device", systemImage: "link")
+                  }.buttonStyle(PrimaryActionButtonStyle(tint: Theme.brand))
+              case .preparing:
+                  ProgressView("Preparing secure pairing host…").font(Theme.body).tint(Theme.brand)
+                  Button("Cancel", role: .cancel) { remotePairingManager.cancel() }
+              case .advertising:
+                  Label("Visible in Developer Mode settings", systemImage: "dot.radiowaves.left.and.right")
+                      .font(Theme.body).foregroundStyle(Theme.brand)
+                  Text("Open Settings → Privacy & Security → Developer Mode, then select Pair with this iPad.")
+                      .font(Theme.body).foregroundStyle(Theme.secondaryText)
+                  Button("Cancel pairing", role: .cancel) { remotePairingManager.cancel() }
+              case .showingCode:
+                  Text("Enter this code in Apple's pairing prompt").font(Theme.body).foregroundStyle(Theme.secondaryText)
+                  Text(remotePairingManager.pin ?? "------")
+                      .font(.system(size: 34, weight: .bold, design: .monospaced))
+                      .tracking(7).foregroundStyle(Theme.primaryText)
+                      .frame(maxWidth: .infinity).padding(.vertical, 8)
+                  Button("Cancel pairing", role: .cancel) { remotePairingManager.cancel() }
+              case .paired(let name, let model, let udid):
+                  Label("Paired successfully", systemImage: "checkmark.circle.fill")
+                      .font(Theme.body.weight(.semibold)).foregroundStyle(Theme.brand)
+                  Text("\\(name) · \\(model)").font(Theme.body).foregroundStyle(Theme.primaryText)
+                  Text(udid).font(.system(.caption, design: .monospaced)).foregroundStyle(Theme.secondaryText)
+                  Button("Pair another device") { remotePairingManager.resetStatus() }
+              case .failed(let message):
+                  Label("Pairing failed", systemImage: "exclamationmark.triangle.fill")
+                      .font(Theme.body.weight(.semibold)).foregroundStyle(Theme.warning)
+                  Text(message).font(Theme.caption).foregroundStyle(Theme.secondaryText)
+                  Button("Try again") { remotePairingManager.resetStatus(); remotePairingManager.start() }
+              }
+          }.cardStyle()
+      }
+
+      """
+          if "    private var clientsSection: some View {" not in s:
+              raise SystemExit("Dashboard insertion point missing")
+          s = s.replace("    private var clientsSection: some View {", card + "    private var clientsSection: some View {", 1)
+          dashboard.write_text(s)
+          PY
+
       - name: Add first-launch setup wizard
         working-directory: ${{ env.PROJECT_DIR }}
         shell: bash
@@ -68,7 +153,7 @@ jobs:
                   ("Welcome to AltHost", "A guided setup for your on-device AltHost environment.", "ipad.and.iphone"),
                   ("Check your connection", "Connect to Wi-Fi and allow Local Network access when iOS asks. Keep AltHost open while using network features.", "wifi"),
                   ("Enable Developer Mode", "On supported iOS versions, open Settings → Privacy & Security → Developer Mode and enable it. Your device may restart.", "hammer"),
-                  ("Apple ID and pairing", "Apple ID sign-in, RemotePairing and app signing are planned features. They are not active in this prototype, and no credentials are collected here.", "person.crop.circle.badge.checkmark")
+                  ("Apple ID and pairing", "RemotePairing host pairing is available from the dashboard. Developer Apple ID authentication and app signing are not implemented yet; no credentials are collected here.", "person.crop.circle.badge.checkmark")
               ]
 
               var body: some View {
@@ -181,23 +266,11 @@ jobs:
           cp -R "$APP_PATH" build/ipa/Payload/
           (cd build/ipa && /usr/bin/zip -qry "$GITHUB_WORKSPACE/Althostios-unsigned.ipa" Payload)
 
-      - name: Publish prototype release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: prototype-${{ github.run_number }}
-          name: AltHostiOS Prototype #${{ github.run_number }}
-          body: |
-            First-launch setup wizard prototype.
-            RemotePairing, Apple ID sign-in, Anisette and app signing are not implemented in this build.
-            Unsigned IPA; requires a supported signing/install workflow.
-          files: Althostios-unsigned.ipa
-          generate_release_notes: true
-
       - name: Upload build output and log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Althostios-prototype
+          name: Althostios-remote-pairing
           path: |
             Althostios-unsigned.ipa
             ${{ env.PROJECT_DIR }}/build/xcodebuild.log
