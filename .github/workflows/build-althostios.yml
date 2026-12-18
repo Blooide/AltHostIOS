@@ -49,12 +49,89 @@ jobs:
               for line in lines:
                   out.append(line)
                   if line.startswith(needle):
-                      out.extend([
-                          "        NSBonjourServices:",
-                          "          - _altserver._tcp",
-                      ])
+                      out.extend(["        NSBonjourServices:", "          - _altserver._tcp"])
               path.write_text("\n".join(out) + "\n")
-          print("NSBonjourServices includes _altserver._tcp")
+          PY
+
+      - name: Add first-launch setup wizard
+        working-directory: ${{ env.PROJECT_DIR }}
+        shell: bash
+        run: |
+          cat > Sources/Views/SetupWizardView.swift <<'SWIFT'
+          import SwiftUI
+
+          struct SetupWizardView: View {
+              let onFinish: () -> Void
+              @State private var page = 0
+
+              private let steps: [(String, String, String)] = [
+                  ("Welcome to AltHost", "A guided setup for your on-device AltHost environment.", "ipad.and.iphone"),
+                  ("Check your connection", "Connect to Wi-Fi and allow Local Network access when iOS asks. Keep AltHost open while using network features.", "wifi"),
+                  ("Enable Developer Mode", "On supported iOS versions, open Settings → Privacy & Security → Developer Mode and enable it. Your device may restart.", "hammer"),
+                  ("Apple ID and pairing", "Apple ID sign-in, RemotePairing and app signing are planned features. They are not active in this prototype, and no credentials are collected here.", "person.crop.circle.badge.checkmark")
+              ]
+
+              var body: some View {
+                  VStack(spacing: 24) {
+                      Spacer()
+                      Image(systemName: steps[page].2)
+                          .font(.system(size: 58, weight: .light))
+                          .foregroundStyle(Color.cyan)
+                          .frame(height: 76)
+                      Text(steps[page].0)
+                          .font(.largeTitle.bold())
+                          .multilineTextAlignment(.center)
+                      Text(steps[page].1)
+                          .font(.body)
+                          .foregroundStyle(.secondary)
+                          .multilineTextAlignment(.center)
+                          .frame(maxWidth: 480)
+                      HStack(spacing: 8) {
+                          ForEach(0..<steps.count, id: \.self) { index in
+                              Capsule().fill(index == page ? Color.cyan : Color.gray.opacity(0.3))
+                                  .frame(width: index == page ? 26 : 8, height: 8)
+                          }
+                      }
+                      Spacer()
+                      Button {
+                          if page == steps.count - 1 { onFinish() }
+                          else { withAnimation(.easeInOut) { page += 1 } }
+                      } label: {
+                          Text(page == steps.count - 1 ? "Finish setup" : "Continue")
+                              .font(.headline)
+                              .frame(maxWidth: .infinity)
+                              .padding()
+                              .background(Color.cyan, in: RoundedRectangle(cornerRadius: 14))
+                              .foregroundStyle(.black)
+                      }
+                      .padding(.bottom, 24)
+                  }
+                  .padding(28)
+                  .frame(maxWidth: .infinity, maxHeight: .infinity)
+                  .background(Color(red: 0.035, green: 0.055, blue: 0.09).ignoresSafeArea())
+                  .preferredColorScheme(.dark)
+              }
+          }
+          SWIFT
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("Sources/App/AlthostiosApp.swift")
+          s = p.read_text()
+          s = s.replace("    @State private var serverManager = ServerManager()", "    @AppStorage(\"althost_setup_complete\") private var setupComplete = false\n    @State private var serverManager = ServerManager()")
+          old = """            NavigationStack {
+                ServerDashboardView()
+            }"""
+          new = """            Group {
+                if setupComplete {
+                    NavigationStack { ServerDashboardView() }
+                } else {
+                    SetupWizardView { setupComplete = true }
+                }
+            }"""
+          if old not in s:
+              raise SystemExit("Could not find app root view to insert setup wizard")
+          s = s.replace(old, new, 1)
+          p.write_text(s)
           PY
 
       - name: Enable automatic server startup on app launch
@@ -64,20 +141,13 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import re
-
           dashboard = Path("Sources/Views/ServerDashboardView.swift")
           source = dashboard.read_text()
           pattern = r"(\.onAppear\s*\{\s*\n\s*ensureConfig\(\)\s*\n)(\s*\})"
-          updated, count = re.subn(
-              pattern,
-              r"\1            DispatchQueue.main.async {\n                startServer()\n            }\n\2",
-              source,
-              count=1,
-          )
+          updated, count = re.subn(pattern, r"\1            DispatchQueue.main.async {\n                startServer()\n            }\n\2", source, count=1)
           if count != 1:
-              raise SystemExit("Could not locate the dashboard onAppear/ensureConfig block.")
+              raise SystemExit("Could not locate dashboard onAppear block")
           dashboard.write_text(updated)
-          print("Automatic startup added to dashboard onAppear.")
           PY
 
       - name: Select Xcode
@@ -98,17 +168,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p build
-          xcodebuild \
-            -project Althostios.xcodeproj \
-            -scheme Althostios \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY='' \
-            build | tee build/xcodebuild.log
+          xcodebuild -project Althostios.xcodeproj -scheme Althostios -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' build | tee build/xcodebuild.log
 
       - name: Package unsigned IPA
         working-directory: ${{ env.PROJECT_DIR }}
@@ -116,24 +176,20 @@ jobs:
         run: |
           set -euo pipefail
           APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/Althostios.app"
-          if [[ ! -d "$APP_PATH" ]]; then
-            echo "Althostios.app not found after build."
-            find build/DerivedData/Build/Products -maxdepth 4 -print || true
-            exit 1
-          fi
+          test -d "$APP_PATH"
           mkdir -p build/ipa/Payload
           cp -R "$APP_PATH" build/ipa/Payload/
           (cd build/ipa && /usr/bin/zip -qry "$GITHUB_WORKSPACE/Althostios-unsigned.ipa" Payload)
 
-      - name: Publish IPA as a GitHub Release
+      - name: Publish prototype release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ github.run_number }}
-          name: Althostios Build #${{ github.run_number }}
+          tag_name: prototype-${{ github.run_number }}
+          name: AltHostiOS Prototype #${{ github.run_number }}
           body: |
-            Automated Althostios iOS build.
-
-            **Note:** This IPA is unsigned. It is a build artifact for testing and is not ready to install until signed through an appropriate workflow.
+            First-launch setup wizard prototype.
+            RemotePairing, Apple ID sign-in, Anisette and app signing are not implemented in this build.
+            Unsigned IPA; requires a supported signing/install workflow.
           files: Althostios-unsigned.ipa
           generate_release_notes: true
 
@@ -141,10 +197,9 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Althostios-build
+          name: Althostios-prototype
           path: |
             Althostios-unsigned.ipa
-            althostios-source.zip
             ${{ env.PROJECT_DIR }}/build/xcodebuild.log
           if-no-files-found: warn
           retention-days: 14
