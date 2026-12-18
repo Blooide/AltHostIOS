@@ -58,7 +58,7 @@ final class RemotePairingManager: NSObject, NetServiceDelegate {
                             self.service = netService
                             self.serviceName = advertisement.serviceID
                             self.state = .advertising
-                            netService.publish(options: [.listenForConnections])
+                            netService.publish()
                         }
                     },
                     onPin: { code in
@@ -108,8 +108,8 @@ final class RemotePairingManager: NSObject, NetServiceDelegate {
     nonisolated func netService(_ sender: NetService, didNotPublish errorDict: [String: NSNumber]) {
         Task { @MainActor [weak self] in
             guard let self else { return }
-            self.state = .failed("Bonjour registration failed: \(errorDict)")
-            self.host?.cancel()
+            let details = errorDict.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: ", ")
+            self.state = .failed("Bonjour registration failed: \(details)")
         }
     }
 
