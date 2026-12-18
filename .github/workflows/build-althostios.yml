@@ -65,24 +65,31 @@ jobs:
           git -C Vendor/Odysseus checkout 6ec6d6062ed6ccc3460fdb6b16323c03dbcc4cbd
           python3 - <<'PY'
           from pathlib import Path
+          nl = chr(10)
           project = Path("project.yml")
           s = project.read_text()
-          s = s.replace("options:\\n  createIntermediateGroups: true\\n", "options:\\n  createIntermediateGroups: true\\npackages:\\n  IDeviceKitten:\\n    path: Vendor/Odysseus/IDeviceKitten\\n", 1)
-          s = s.replace("    sources:\\n      - Sources", "    dependencies:\\n      - package: IDeviceKitten\\n        product: IDeviceSwift\\n    sources:\\n      - Sources", 1)
-          if "          - _remotepairing-pairable-host._tcp" not in s:
-              s = s.replace("          - _altserver._tcp", "          - _altserver._tcp\\n          - _remotepairing-pairable-host._tcp", 1)
+          old = "options:" + nl + "  createIntermediateGroups: true" + nl
+          new = old + "packages:" + nl + "  IDeviceKitten:" + nl + "    path: Vendor/Odysseus/IDeviceKitten" + nl
+          if "IDeviceKitten" not in s:
+              s = s.replace(old, new, 1)
+          target = "    sources:" + nl + "      - Sources"
+          replacement = "    dependencies:" + nl + "      - package: IDeviceKitten" + nl + "        product: IDeviceSwift" + nl + target
+          if "product: IDeviceSwift" not in s:
+              s = s.replace(target, replacement, 1)
+          if "_remotepairing-pairable-host._tcp" not in s:
+              s = s.replace("          - _altserver._tcp", "          - _altserver._tcp" + nl + "          - _remotepairing-pairable-host._tcp", 1)
           project.write_text(s)
 
           app = Path("Sources/App/AlthostiosApp.swift")
           s = app.read_text()
-          s = s.replace("    @State private var networkInfo = NetworkInfo()", "    @State private var networkInfo = NetworkInfo()\\n    @State private var remotePairingManager = RemotePairingManager()", 1)
-          s = s.replace("            .environment(networkInfo)", "            .environment(networkInfo)\\n            .environment(remotePairingManager)", 1)
+          s = s.replace("    @State private var networkInfo = NetworkInfo()", "    @State private var networkInfo = NetworkInfo()" + nl + "    @State private var remotePairingManager = RemotePairingManager()", 1)
+          s = s.replace("            .environment(networkInfo)", "            .environment(networkInfo)" + nl + "            .environment(remotePairingManager)", 1)
           app.write_text(s)
 
           dashboard = Path("Sources/Views/ServerDashboardView.swift")
           s = dashboard.read_text()
-          s = s.replace("                infoGrid\\n                if !config.hasSeenCapabilities {", "                infoGrid\\n                RemotePairingCard()\\n                if !config.hasSeenCapabilities {", 1)
-          s = s.replace("                    infoGrid\\n                    if !config.hasSeenCapabilities {", "                    infoGrid\\n                    RemotePairingCard()\\n                    if !config.hasSeenCapabilities {", 1)
+          s = s.replace("                infoGrid" + nl + "                if !config.hasSeenCapabilities {", "                infoGrid" + nl + "                RemotePairingCard()" + nl + "                if !config.hasSeenCapabilities {", 1)
+          s = s.replace("                    infoGrid" + nl + "                    if !config.hasSeenCapabilities {", "                    infoGrid" + nl + "                    RemotePairingCard()" + nl + "                    if !config.hasSeenCapabilities {", 1)
           dashboard.write_text(s)
           PY
 
