@@ -7,6 +7,7 @@ on:
       - 'AltHostIOS.zip'
       - '.github/workflows/build-althostios.yml'
       - 'Sources/Pairing/**'
+      - 'Sources/Anisette/**'
       - 'Sources/Views/RemotePairingCard.swift'
 
 permissions:
@@ -194,6 +195,53 @@ jobs:
           if count != 1:
               raise SystemExit("Could not locate dashboard onAppear block")
           dashboard.write_text(updated)
+          PY
+
+      - name: Integrate remote Anisette v1 provider
+        working-directory: ${{ env.PROJECT_DIR }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p Sources/Anisette
+          cp "$GITHUB_WORKSPACE/Sources/Anisette/AnisetteV1.swift" Sources/Anisette/AnisetteV1.swift
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("Sources/App/ProtocolHandler.swift")
+          source = path.read_text()
+          old = '''        case "AnisetteData":
+                    let resp = buildErrorResponse(code: .unknown, reason: "Anisette data requires macOS AuthKit, which is unavailable on iOS.")
+                    connection.send(content: resp, completion: .contentProcessed { _ in })
+                    onLog("info", "protocol", "Responded to AnisetteData with unknown (no AuthKit)", clientAddress)'''
+          new = '''        case "AnisetteData":
+                    Task {
+                        do {
+                            let anisette = try await AnisetteV1.fetchFirst()
+                            let response: [String: Any] = [
+                                "version": 1,
+                                "identifier": "AnisetteDataResponse",
+                                "anisetteData": anisette
+                            ]
+                            let json = try JSONSerialization.data(withJSONObject: response)
+                            var length = Int32(json.count).littleEndian
+                            var frame = Data()
+                            withUnsafeBytes(of: &length) { frame.append(contentsOf: $0) }
+                            frame.append(json)
+                            connection.send(content: frame, completion: .contentProcessed { error in
+                                if let error {
+                                    onLog("warning", "protocol", "Failed to send Anisette response: \\(error)", clientAddress)
+                                } else {
+                                    onLog("success", "protocol", "Sent Anisette v1 data from HTTPS provider", clientAddress)
+                                }
+                            })
+                        } catch {
+                            let resp = buildErrorResponse(code: .unknown, reason: "Remote Anisette provider failed: \\(error.localizedDescription)")
+                            connection.send(content: resp, completion: .contentProcessed { _ in })
+                            onLog("warning", "protocol", "Anisette provider failed: \\(error.localizedDescription)", clientAddress)
+                        }
+                    }'''
+          if old not in source:
+              raise SystemExit("Could not find the existing AnisetteData handler to replace")
+          path.write_text(source.replace(old, new, 1))
           PY
 
       - name: Package integrated source archive
