@@ -6,6 +6,8 @@ on:
     paths:
       - 'AltHostIOS.zip'
       - '.github/workflows/build-althostios.yml'
+      - 'Sources/Pairing/**'
+      - 'Sources/Views/RemotePairingCard.swift'
 
 permissions:
   contents: write
