@@ -228,6 +228,16 @@ jobs:
           cp -R "$APP_PATH" build/ipa/Payload/
           (cd build/ipa && /usr/bin/zip -qry "$GITHUB_WORKSPACE/Althostios-unsigned.ipa" Payload)
 
+      - name: Publish prerelease
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: remote-pairing-build-${{ github.run_number }}
+          name: AltHostIOS Remote Pairing Build ${{ github.run_number }}
+          prerelease: true
+          generate_release_notes: true
+          files: Althostios-unsigned.ipa
+
       - name: Upload build output and log
         if: always()
         uses: actions/upload-artifact@v4
