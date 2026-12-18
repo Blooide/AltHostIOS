@@ -21,7 +21,6 @@ final class RemotePairingManager: NSObject, NetServiceDelegate {
 
     private var host: PairableHost?
     private var service: NetService?
-    private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
     var isActive: Bool {
         switch state {
@@ -40,13 +39,6 @@ final class RemotePairingManager: NSObject, NetServiceDelegate {
         host = pairingHost
         let fileURL = Self.pairingFileURL
         try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-
-        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "AltHostRemotePairing") { [weak self] in
-            Task { @MainActor in
-                self?.cancel()
-                self?.state = .failed("iOS ended the background pairing task. Keep AltHost open and try again.")
-            }
-        }
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             do {
@@ -83,7 +75,6 @@ final class RemotePairingManager: NSObject, NetServiceDelegate {
                     self.service = nil
                     self.pin = nil
                     self.state = .paired(name: result.deviceName, model: result.model, udid: result.udid)
-                    self.finishBackgroundTask()
                 }
             } catch {
                 Task { @MainActor [weak self] in
@@ -91,7 +82,6 @@ final class RemotePairingManager: NSObject, NetServiceDelegate {
                     self.service?.stop()
                     self.service = nil
                     self.state = .failed(error.localizedDescription)
-                    self.finishBackgroundTask()
                 }
             }
         }
@@ -104,7 +94,6 @@ final class RemotePairingManager: NSObject, NetServiceDelegate {
         service = nil
         pin = nil
         state = .idle
-        finishBackgroundTask()
     }
 
     func resetStatus() {
@@ -121,16 +110,9 @@ final class RemotePairingManager: NSObject, NetServiceDelegate {
             guard let self else { return }
             self.state = .failed("Bonjour registration failed: \(errorDict)")
             self.host?.cancel()
-            self.finishBackgroundTask()
         }
     }
 
-    private func finishBackgroundTask() {
-        if backgroundTask != .invalid {
-            UIApplication.shared.endBackgroundTask(backgroundTask)
-            backgroundTask = .invalid
-        }
-    }
 
     private static var pairingFileURL: URL {
         let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
