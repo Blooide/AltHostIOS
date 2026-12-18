@@ -214,9 +214,9 @@ jobs:
           # Match the complete Swift switch case independent of body indentation
           # or the exact implementation that was present in the source archive.
           pattern = re.compile(
-              r'^(?P<indent>[ \\t]*)case\\s+"AnisetteData":\\s*\\n'
+              r'^(?P<indent>[ \t]*)case\s+"AnisetteData":\s*\n'
               r'(?P<body>.*?)'
-              r'(?=^(?P=indent)(?:case\\b|default\\s*:)|\\Z)',
+              r'(?=^(?P=indent)(?:case\b|default\s*:)|\Z)',
               re.MULTILINE | re.DOTALL
           )
           matches = list(pattern.finditer(source))
@@ -253,8 +253,8 @@ jobs:
                   onLog("warning", "protocol", "Anisette provider failed: \\(error.localizedDescription)", clientAddress)
               }
           }"""
-          indented_handler = "\\n".join(body_indent + line if line else "" for line in handler.splitlines())
-          replacement = indent + 'case "AnisetteData":\\n' + indented_handler + "\\n"
+          indented_handler = "\n".join(body_indent + line if line else "" for line in handler.splitlines())
+          replacement = indent + 'case "AnisetteData":\n' + indented_handler + "\n"
           updated, count = pattern.subn(lambda _: replacement, source, count=1)
           if count != 1:
               raise SystemExit("Failed to replace AnisetteData handler")
